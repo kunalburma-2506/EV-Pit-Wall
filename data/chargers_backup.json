@@ -1,0 +1,142 @@
+{
+  "source": "Open Charge Map (openchargemap.org), CC BY 4.0. Collected 2026-12-14 with the live app.",
+  "note": "Real fast chargers (25 kW or more) on the demo routes. at_km is from the route start; the app recalculates it.",
+  "chargers": [
+    {
+      "name": "Tata Power Charging Station",
+      "route": "Delhi to Chandigarh",
+      "at_km": 56,
+      "kw": 25.0,
+      "lat": 29.004736,
+      "lon": 77.032644
+    },
+    {
+      "name": "Tata Power Charging Station",
+      "route": "Delhi to Chandigarh",
+      "at_km": 73,
+      "kw": 25.0,
+      "lat": 29.157943,
+      "lon": 77.035866
+    },
+    {
+      "name": "Haryana Tourism Resort",
+      "route": "Delhi to Chandigarh",
+      "at_km": 143,
+      "kw": 50.0,
+      "lat": 29.745073,
+      "lon": 76.972687
+    },
+    {
+      "name": "Hotel Golden hut",
+      "route": "Delhi to Chandigarh",
+      "at_km": 164,
+      "kw": 150.0,
+      "lat": 29.94598,
+      "lon": 76.899404
+    },
+    {
+      "name": "Golden Hut, Dera Bassi",
+      "route": "Delhi to Chandigarh",
+      "at_km": 233,
+      "kw": 30.0,
+      "lat": 30.544473,
+      "lon": 76.821536
+    },
+    {
+      "name": "Statiq Charging Station",
+      "route": "Delhi to Jaipur",
+      "at_km": 25,
+      "kw": 60.0,
+      "lat": 28.459093,
+      "lon": 77.306397
+    },
+    {
+      "name": "NE-4 KFC Parking",
+      "route": "Delhi to Jaipur",
+      "at_km": 121,
+      "kw": 120.0,
+      "lat": 27.735563,
+      "lon": 76.983877
+    },
+    {
+      "name": "Volttic LHS DME",
+      "route": "Delhi to Jaipur",
+      "at_km": 177,
+      "kw": 60.0,
+      "lat": 27.287131,
+      "lon": 76.774695
+    },
+    {
+      "name": "Sheraton Grand Chennai Resort",
+      "route": "Chennai to Puducherry",
+      "at_km": 43,
+      "kw": 60.0,
+      "lat": 12.744286,
+      "lon": 80.239281
+    },
+    {
+      "name": "Four Points By Sheraton",
+      "route": "Chennai to Puducherry",
+      "at_km": 58,
+      "kw": 60.0,
+      "lat": 12.613079,
+      "lon": 80.168796
+    },
+    {
+      "name": "Ocean Spray Resort ",
+      "route": "Chennai to Puducherry",
+      "at_km": 135,
+      "kw": 30.0,
+      "lat": 12.065875,
+      "lon": 79.880271
+    },
+    {
+      "name": "Eagleton The Golf Resort",
+      "route": "Bengaluru to Mysuru",
+      "at_km": 29,
+      "kw": 60.0,
+      "lat": 12.80007,
+      "lon": 77.41324
+    },
+    {
+      "name": "Shivalli Restaurant 1",
+      "route": "Bengaluru to Mysuru",
+      "at_km": 69,
+      "kw": 80.0,
+      "lat": 12.63923,
+      "lon": 77.14021
+    },
+    {
+      "name": "Udupi Utsav",
+      "route": "Bengaluru to Mysuru",
+      "at_km": 108,
+      "kw": 60.0,
+      "lat": 12.50535,
+      "lon": 76.83215
+    },
+    {
+      "name": "Garve Hyundai",
+      "route": "Mumbai to Pune",
+      "at_km": 131,
+      "kw": 60.0,
+      "lat": 18.599918,
+      "lon": 73.753716
+    },
+    {
+      "name": "Statiq Charging Station",
+      "route": "Delhi to Agra",
+      "at_km": 24,
+      "kw": 60.0,
+      "lat": 28.459093,
+      "lon": 77.306397
+    },
+    {
+      "name": "Asli Pappu Dhaba (2)",
+      "route": "Delhi to Agra",
+      "at_km": 102,
+      "kw": 60.0,
+      "lat": 27.823974,
+      "lon": 77.4252
+    }
+  ]
+}

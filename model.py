@@ -1,0 +1,37 @@
+"""model.py - how much energy the car uses per km.
+
+This is a SIMPLIFIED energy model (good enough for a hackathon, not for engineering).
+"""
+
+# One car for now. Numbers are for a typical compact EV.
+CARS = {
+    "Compact EV (40 kWh)": {
+        "battery_kwh": 40,     # usable battery size
+        "base_kwh_km": 0.16,   # use per km at 80 km/h and 22 C on a flat road
+        "mass_kg": 1500,       # car + driver
+        "max_dc_kw": 50,       # fastest DC charging the car accepts
+    },
+}
+
+
+def kwh_per_km(speed, temp, slope, car):
+    """Energy (kWh) the car uses to drive 1 km.
+
+    speed: km/h, temp: degrees C, slope: height change / distance (0.02 = 2% uphill).
+    """
+    # Air drag grows with speed squared. At 80 km/h the factor is exactly 1.
+    drag_factor = 0.4 + 0.6 * (speed / 80) ** 2
+
+    # Heating when cold, air conditioning when hot.
+    climate_factor = 1 + 0.01 * max(0, 22 - temp) + 0.008 * max(0, temp - 28)
+
+    flat_energy = car["base_kwh_km"] * drag_factor * climate_factor
+
+    # Lifting the car up a hill: m * g * height. 1 km at slope s climbs s*1000 m.
+    # 3.6e6 joules = 1 kWh.
+    hill_energy = car["mass_kg"] * 9.81 * slope * 1000 / 3.6e6
+    if hill_energy < 0:
+        # Going downhill, regenerative braking gets back 60% of it.
+        hill_energy = hill_energy * 0.6
+
+    return flat_energy + hill_energy

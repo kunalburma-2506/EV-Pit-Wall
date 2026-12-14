@@ -1,0 +1,5 @@
+streamlit
+requests
+numpy
+folium
+streamlit-folium
