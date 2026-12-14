@@ -1,0 +1,10 @@
+# render.yaml - tells Render.com how to run the website (free plan, built from the Dockerfile).
+services:
+  - type: web
+    name: ev-pit-wall
+    runtime: docker
+    plan: free
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: OCM_KEY
+        sync: false   # Render asks you for the value; it is never stored in the code

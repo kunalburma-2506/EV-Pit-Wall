@@ -1,7 +1,7 @@
-# Dockerfile - how Hugging Face Spaces builds and runs the website.
+# Dockerfile - how the host (Render) builds and runs the website.
 FROM python:3.14-slim
 
-# Hugging Face runs the app as a normal user (id 1000), not as root.
+# Run the app as a normal user, not as root (safer).
 RUN useradd -m -u 1000 user
 WORKDIR /home/user/app
 
@@ -11,6 +11,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY --chown=user . .
 USER user
 
-# Hugging Face sends visitors to port 7860.
+# The host tells the app which port to use in $PORT (Render: 10000). 7860 if it doesn't.
 EXPOSE 7860
-CMD ["streamlit", "run", "asgi_app.py", "--server.port", "7860", "--server.address", "0.0.0.0", "--server.headless", "true"]
+CMD ["sh", "-c", "streamlit run asgi_app.py --server.port ${PORT:-7860} --server.address 0.0.0.0 --server.headless true"]
