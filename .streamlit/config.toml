@@ -1,16 +1,18 @@
-# EV Pit Wall theme: F1 pit-wall look (carbon black, racing red, timing-screen fonts).
+# EV Pit Wall theme: "Glacier Blue" palette, from deep navy #0A1F44 to ice white #EAF6FF.
+# Scale: #0A1F44 #0F2A57 #163A72 #1F5596 #2A6FB5 #5FA8E8 #A9D4F5 #EAF6FF
+# Green / yellow / red stay only where they mean something (battery level, traffic).
 [theme]
 base = "dark"
-primaryColor = "#E10600"            # racing red (white button text stays readable)
-backgroundColor = "#0B0B0F"         # carbon black
-secondaryBackgroundColor = "#17171F"
-textColor = "#F2F2F2"
-borderColor = "#2C2C38"
-linkColor = "#FF5A4F"
-redColor = "#E10600"
+primaryColor = "#2A6FB5"            # glacier blue (white button text 5.2:1)
+backgroundColor = "#0A1F44"         # deep navy
+secondaryBackgroundColor = "#0F2A57"
+textColor = "#EAF6FF"               # ice white (14.8:1 on the background)
+borderColor = "#1F5596"
+linkColor = "#5FA8E8"
+blueColor = "#5FA8E8"
+redColor = "#FF5C5C"
 greenColor = "#00D26A"
 yellowColor = "#FFD400"
-blueColor = "#00A3E0"
 font = "'Titillium Web':https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;600;700;900&display=swap"
 headingFont = "'Titillium Web':https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;600;700;900&display=swap"
 codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap"
@@ -18,17 +20,17 @@ headingFontWeights = [900, 800, 700, 700, 600, 600]
 metricValueFontSize = "1.6rem"
 metricValueFontWeight = 700
 baseRadius = "small"
-chartCategoricalColors = ["#E10600", "#00A3E0", "#FFD400", "#00D26A", "#B36BFF"]
+chartCategoricalColors = ["#5FA8E8", "#EAF6FF", "#FFD400", "#00D26A", "#A9D4F5"]
 
 [theme.sidebar]
-backgroundColor = "#14141B"
-secondaryBackgroundColor = "#1F1F29"
-textColor = "#F2F2F2"
-codeBackgroundColor = "#1F1F29"
-codeTextColor = "#F2F2F2"
-borderColor = "#2C2C38"
-primaryColor = "#E10600"
-linkColor = "#FF5A4F"
+backgroundColor = "#081833"
+secondaryBackgroundColor = "#0F2A57"
+textColor = "#EAF6FF"
+codeBackgroundColor = "#0F2A57"
+codeTextColor = "#EAF6FF"
+borderColor = "#1F5596"
+primaryColor = "#2A6FB5"
+linkColor = "#5FA8E8"
 
 [server]
 enableStaticServing = true          # serves static/ (3D car models) at /app/static/

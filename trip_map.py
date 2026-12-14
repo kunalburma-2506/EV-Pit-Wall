@@ -118,7 +118,7 @@ def build_map(trip, routes, route_i, best, car):
         for color, part in route_runs(route["points"], route["km"], socs):
             folium.PolyLine(part, color=color, weight=6, opacity=0.9).add_to(line)
     else:
-        folium.PolyLine(route["points"], color="#e10600", weight=6).add_to(line)
+        folium.PolyLine(route["points"], color="#ff5c5c", weight=6).add_to(line)
     line.add_to(m)
 
     # Live traffic (TomTom): jams drawn on top of the road.

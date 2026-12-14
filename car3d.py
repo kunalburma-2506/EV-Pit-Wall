@@ -40,12 +40,12 @@ CSS = """
 .car3d { position: relative; width: 100%; height: 300px; cursor: grab; touch-action: pan-y;
   font-family: var(--st-font); color: var(--st-text-color); }
 .car3d canvas { width: 100%; height: 100%; display: block; }
-.car3d .hud { position: absolute; left: 10px; top: 8px; padding: 6px 10px; border-left: 3px solid #e10600;
-  background: rgba(11, 11, 15, 0.7); }
+.car3d .hud { position: absolute; left: 10px; top: 8px; padding: 6px 10px; border-left: 3px solid #5fa8e8;
+  background: rgba(10, 31, 68, 0.75); }
 .car3d .hud-label { font-size: 11px; letter-spacing: 0.15em; opacity: 0.7; }
 .car3d .hud-value { font-size: 18px; font-weight: 700; }
 .car3d .cells { display: flex; gap: 3px; margin-top: 4px; }
-.car3d .cells span { width: 12px; height: 8px; background: #2c2c38; }
+.car3d .cells span { width: 12px; height: 8px; background: #163a72; }
 .car3d .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   margin: 0; opacity: 0.7; }
 .car3d .hint { position: absolute; right: 8px; bottom: 4px; margin: 0; font-size: 12px; opacity: 0.5; }
@@ -60,7 +60,7 @@ function batteryColor(soc) {
   return "#e10600";
 }
 
-// Repaint the body colour of the shared colour-palette texture to racing red.
+// Repaint the body colour of the shared colour-palette texture to glacier blue (#5FA8E8, hue 208).
 function repaint(THREE, texture, hue) {
   if (hue === null || hue === undefined) return texture;
   const img = texture.image;
@@ -77,7 +77,7 @@ function repaint(THREE, texture, hue) {
     c.getHSL(hsl);
     const diff = Math.abs(hsl.h * 360 - hue);
     if (hsl.s > 0.25 && Math.min(diff, 360 - diff) < 28) {
-      c.setHSL(0.995, Math.min(1, hsl.s + 0.25), Math.min(0.5, hsl.l));
+      c.setHSL(0.578, Math.min(1, hsl.s + 0.1), Math.max(0.42, Math.min(0.62, hsl.l)));
       d[i] = c.r * 255; d[i + 1] = c.g * 255; d[i + 2] = c.b * 255;
     }
   }
@@ -115,16 +115,16 @@ async function setup(state) {
   const sun = new THREE.DirectionalLight(0xffffff, 2.2);
   sun.position.set(4, 7, 3);
   scene.add(sun);
-  const redRim = new THREE.PointLight(0xe10600, 30, 12);
+  const redRim = new THREE.PointLight(0x5fa8e8, 30, 12);  // glacier-blue rim light
   redRim.position.set(-3, 2, -3);
   scene.add(redRim);
 
   // Pit-lane floor: dark disc, red grid, and a glow under the car in the battery colour.
   const floor = new THREE.Mesh(new THREE.CircleGeometry(3.4, 64),
-    new THREE.MeshStandardMaterial({ color: 0x101016, roughness: 0.35, metalness: 0.6 }));
+    new THREE.MeshStandardMaterial({ color: 0x0a1f44, roughness: 0.35, metalness: 0.6 }));
   floor.rotation.x = -Math.PI / 2;
   scene.add(floor);
-  const grid = new THREE.GridHelper(6.8, 17, 0xe10600, 0x2c2c38);
+  const grid = new THREE.GridHelper(6.8, 17, 0x5fa8e8, 0x163a72);
   grid.position.y = 0.002;
   scene.add(grid);
   state.glow = new THREE.Mesh(new THREE.CircleGeometry(1.6, 48),

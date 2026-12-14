@@ -1,7 +1,7 @@
 // sw.js - the "service worker": a tiny script the browser keeps for this site.
 // It saves ONE page (offline.html). When the site can't be reached, the browser
 // shows that page. Nothing else is saved, so nothing else works offline.
-const CACHE = "ev-pit-wall-offline-v2";
+const CACHE = "ev-pit-wall-offline-v3";
 const OFFLINE_PAGE = "/offline.html";
 
 self.addEventListener("install", (event) => {

@@ -94,8 +94,8 @@ if plan_clicked:
                      "or tick Demo mode to use a saved route.")
 
 # ---------------- Header ----------------
-st.title(":red[EV] Pit Wall")
-st.markdown(":red-badge[:material/sports_score: Race control] "
+st.title(":blue[EV] Pit Wall")
+st.markdown(":blue-badge[:material/sports_score: Race control] "
             "Plan charging like a pit stop, and see the risk.")
 
 # ---------------- The car ----------------
