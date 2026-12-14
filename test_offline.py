@@ -58,6 +58,19 @@ def test_plans_and_risk():
     assert a == b
 
 
+def test_every_car():
+    needed = {"battery_kwh", "base_kwh_km", "mass_kg", "max_dc_kw", "length", "height"}
+    trip = synthetic_trip()
+    for name, car in CARS.items():
+        assert needed <= set(car) and all(car[k] > 0 for k in needed), name
+        result = plan_trip(trip, dict(DEFAULT_PARAMS, car=name))
+        assert result["params"]["car"] == name
+    # A bigger battery should never need more stops than a smaller one.
+    small = plan_trip(trip, dict(DEFAULT_PARAMS, car="Tata Tiago EV (24 kWh)"))["best"]
+    big = plan_trip(trip, dict(DEFAULT_PARAMS, car="Hyundai Ioniq 5 (72.6 kWh)"))["best"]
+    assert big["stop_count"] <= (small["stop_count"] if small else 99)
+
+
 def test_pick_best():
     fast_risky = {"risk": {"p_safe": 0.80, "typical": 4.0}}
     slow_safe = {"risk": {"p_safe": 0.95, "typical": 5.0}}

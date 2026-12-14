@@ -56,6 +56,7 @@ async function build(state, threeUrl) {
 
   const car = new THREE.Group();
   scene.add(car);
+  state.car = car;
 
   // Body: a side profile of a compact hatchback, pushed out to the car's width.
   const profile = new THREE.Shape();
@@ -145,6 +146,9 @@ function applyData(state) {
   const soc = state.data.soc ?? 0.9;
   state.root.setAttribute("aria-label", state.data.label ?? "3D model of the car");
   if (!state.modules) return;
+  // Bigger cars are longer / taller. Width grows a little with height.
+  const length = state.data.length ?? 1, height = state.data.height ?? 1;
+  state.car.scale.set(length, height, 0.5 + height / 2);
   const lit = Math.round(soc * 10);
   const color = batteryColor(soc);
   state.modules.forEach((mat, i) => {
@@ -184,8 +188,10 @@ export default function (component) {
 _CAR_3D = st.components.v2.component("ev_pit_wall_car_3d", html=HTML, css=CSS, js=JS)
 
 
-def car_3d(car_name, battery_kwh, soc, *, key="car_3d"):
-    """Show the 3D car. soc (0-1) sets how many battery modules light up."""
+def car_3d(car_name, battery_kwh, soc, *, length=1.0, height=1.0, key="car_3d"):
+    """Show the 3D car. soc (0-1) sets how many battery modules light up.
+
+    length and height stretch the model (1.0 = the compact EV)."""
     label = (f"3D x-ray model of the {car_name}. Battery pack of {battery_kwh} kWh, "
              f"shown {soc * 100:.0f}% charged.")
-    return _CAR_3D(data={"soc": soc, "label": label, "three_url": THREE_URL}, key=key, height=300)
+    return _CAR_3D(data={"soc": soc, "length": length, "height": height, "label": label, "three_url": THREE_URL}, key=key, height=300)

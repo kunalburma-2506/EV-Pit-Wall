@@ -3,14 +3,24 @@
 This is a SIMPLIFIED energy model (good enough for a hackathon, not for engineering).
 """
 
-# One car for now. Numbers are for a typical compact EV.
+# The cars you can pick. The first one is the made-up default the demo uses.
+# Real models use APPROXIMATE public figures; base_kwh_km is our own estimate.
+#   battery_kwh: usable battery size
+#   base_kwh_km: use per km at 80 km/h and 22 C on a flat road
+#   mass_kg:     car + driver
+#   max_dc_kw:   fastest DC charging the car accepts
+#   length, height: size for the 3D model (1.0 = the compact EV)
 CARS = {
-    "Compact EV (40 kWh)": {
-        "battery_kwh": 40,     # usable battery size
-        "base_kwh_km": 0.16,   # use per km at 80 km/h and 22 C on a flat road
-        "mass_kg": 1500,       # car + driver
-        "max_dc_kw": 50,       # fastest DC charging the car accepts
-    },
+    "Compact EV (40 kWh)": {"battery_kwh": 40, "base_kwh_km": 0.16, "mass_kg": 1500, "max_dc_kw": 50,
+                            "length": 1.0, "height": 1.0},
+    "Tata Tiago EV (24 kWh)": {"battery_kwh": 24, "base_kwh_km": 0.13, "mass_kg": 1300, "max_dc_kw": 25,
+                               "length": 0.92, "height": 1.0},
+    "Tata Nexon EV (45 kWh)": {"battery_kwh": 45, "base_kwh_km": 0.15, "mass_kg": 1650, "max_dc_kw": 60,
+                               "length": 1.0, "height": 1.1},
+    "MG ZS EV (50 kWh)": {"battery_kwh": 50, "base_kwh_km": 0.17, "mass_kg": 1700, "max_dc_kw": 50,
+                          "length": 1.05, "height": 1.1},
+    "Hyundai Ioniq 5 (72.6 kWh)": {"battery_kwh": 72.6, "base_kwh_km": 0.17, "mass_kg": 2100, "max_dc_kw": 220,
+                                   "length": 1.15, "height": 1.05},
 }
 
 

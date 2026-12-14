@@ -12,19 +12,17 @@ from whatif import HELP, compare, describe_stops, explain_plan, parse_whatif
 
 st.set_page_config(page_title="EV Pit Wall", page_icon="🏁", layout="wide")
 
-CAR_NAME = DEFAULT_PARAMS["car"]
-CAR = CARS[CAR_NAME]
-
 # ---------------- Sidebar ----------------
 with st.sidebar:
     st.header(":material/sports_score: Race setup")
+    CAR_NAME = st.selectbox("Car", list(CARS), index=list(CARS).index(DEFAULT_PARAMS["car"]))
+    CAR = CARS[CAR_NAME]
     from_name = st.text_input("Start (grid)", "Delhi")
     to_name = st.text_input("Finish (chequered flag)", "Chandigarh")
     start_pct = st.slider("Starting battery (%)", 20, 100, int(DEFAULT_PARAMS["start_soc"] * 100), step=5)
     speed = st.slider("Cruise speed (km/h)", 60, 120, DEFAULT_PARAMS["speed"], step=5)
     demo_mode = st.checkbox("Demo mode (use saved route, no internet needed)")
     plan_clicked = st.button("Plan trip", type="primary", icon=":material/flag:", width="stretch")
-    st.caption(f"Car: {CAR_NAME}")
 
 
 def get_trip(from_name, to_name, demo_mode):
@@ -45,7 +43,7 @@ def get_trip(from_name, to_name, demo_mode):
 
 
 if plan_clicked:
-    params = dict(DEFAULT_PARAMS, start_soc=start_pct / 100, speed=speed)
+    params = dict(DEFAULT_PARAMS, car=CAR_NAME, start_soc=start_pct / 100, speed=speed)
     with st.spinner("Pit wall is calculating the strategy..."):
         try:
             trip, message = get_trip(from_name, to_name, demo_mode)
@@ -81,8 +79,10 @@ with st.container(border=True):
         b.metric("Use at 80 km/h", f"{CAR['base_kwh_km'] * 100:.0f} kWh/100 km")
         a.metric("Fastest charging", f"{CAR['max_dc_kw']} kW DC")
         b.metric("Weight", f"{CAR['mass_kg']:,} kg")
+        if not CAR_NAME.startswith("Compact EV"):
+            st.caption("Approximate public figures; energy use is our own estimate.")
     with model_view:
-        car_3d(CAR_NAME, CAR["battery_kwh"], start_pct / 100)
+        car_3d(CAR_NAME, CAR["battery_kwh"], start_pct / 100, length=CAR["length"], height=CAR["height"])
         st.caption("Battery modules light up to show the starting charge.")
 
 if "base" not in st.session_state:
@@ -97,7 +97,7 @@ if st.session_state.get("message"):
 
 source = "Open Charge Map" if trip["charger_source"] == "live" else "backup list"
 road = "flat (elevation unavailable)" if trip.get("flat_road") else "with hills"
-st.caption(f"{trip['from']} → {trip['to']} · {trip['km']:.0f} km {road} · "
+st.caption(f"{base['params']['car']} · {trip['from']} → {trip['to']} · {trip['km']:.0f} km {road} · "
            f"{trip['temp']:.0f} °C · {len(trip['chargers'])} fast chargers on route ({source})")
 
 # ---------------- Headline numbers ----------------
