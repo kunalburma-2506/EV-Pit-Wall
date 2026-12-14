@@ -8,3 +8,7 @@ services:
     envVars:
       - key: OCM_KEY
         sync: false   # Render asks you for the value; it is never stored in the code
+      - key: ANTHROPIC_API_KEY   # Team radio answered by Claude (optional)
+        sync: false
+      - key: TOMTOM_KEY          # live traffic (optional)
+        sync: false

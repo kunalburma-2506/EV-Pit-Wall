@@ -70,15 +70,19 @@ def describe_stops(plan):
     if not plan["stops"]:
         return "no pit stop"
     parts = [f"{s['name']} (km {s['at_km']:.0f}, {s['kw']:.0f} kW)" for s in plan["stops"]]
-    return "stop at " + " and ".join(parts)
+    if len(parts) > 1:
+        return "stop at " + ", ".join(parts[:-1]) + " and " + parts[-1]
+    return "stop at " + parts[0]
 
 
 def explain_plan(best, plans):
     """The "Why this plan" text."""
     if best is None:
-        return "No strategy keeps the battery above 10% on this route. Try starting with more charge or driving slower."
+        return ("No road has known chargers close enough together for this car, so no plan keeps the "
+                "battery above 10%. A car with a bigger battery, a different route, or more charger data "
+                "would be needed; slower driving only helps a little.")
     r = best["risk"]
-    text = (f"**{best['name']}**: {describe_stops(best)}. "
+    text = (f"**{best['name']}** ({best.get('desc', '')}): {describe_stops(best)}. "
             f"Typical arrival time {fmt_hours(r['typical'])}, arriving with "
             f"{best['result']['arrival_soc'] * 100:.0f}% battery. "
             f"In 1,000 simulated trips with random traffic, weather and charger queues, "

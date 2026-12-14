@@ -34,30 +34,66 @@ def geocode(name):
     return place["latitude"], place["longitude"], label
 
 
-def get_route(start, end):
-    """Driving route between two (lat, lon, ...) places.
+def get_routes(start, end, alternatives=2):
+    """Up to 1 + alternatives driving routes between two (lat, lon, ...) places.
 
-    Returns {"km": ..., "hours": ..., "points": [(lat, lon), ...]}.
+    Each: {"km": ..., "hours": ..., "points": [(lat, lon), ...], "road": "NH 44" or ""}.
+    The first one is OSRM's fastest route.
     """
     # OSRM wants longitude first, then latitude.
     coords = f"{start[1]},{start[0]};{end[1]},{end[0]}"
-    response = requests.get(
-        OSRM_URL + coords,
-        params={"overview": "full", "geometries": "geojson"},
-        headers=HEADERS,
-        timeout=20,
-    )
-    response.raise_for_status()
+    params = {"overview": "full", "geometries": "geojson"}
+    if alternatives:
+        params["alternatives"] = str(alternatives)
+    try:
+        response = requests.get(OSRM_URL + coords, params=params, headers=HEADERS, timeout=30)
+        response.raise_for_status()
+    except requests.RequestException:
+        if not alternatives:
+            raise
+        # The free demo server is sometimes slow: try once more, fastest road only.
+        return get_routes(start, end, alternatives=0)
     data = response.json()
     if data.get("code") != "Ok" or not data.get("routes"):
         raise ValueError("No driving route found between these places.")
-    route = data["routes"][0]
-    points = [(lat, lon) for lon, lat in route["geometry"]["coordinates"]]
-    return {
-        "km": route["distance"] / 1000,
-        "hours": route["duration"] / 3600,
-        "points": points,
-    }
+    routes = []
+    for r in data["routes"][: 1 + alternatives]:
+        legs = r.get("legs") or [{}]
+        routes.append({
+            "km": r["distance"] / 1000,
+            "hours": r["duration"] / 3600,
+            "points": [(lat, lon) for lon, lat in r["geometry"]["coordinates"]],
+            "road": legs[0].get("summary") or "",
+        })
+    return routes
+
+
+def get_route(start, end):
+    """Only the fastest route: {"km", "hours", "points"}."""
+    return get_routes(start, end, alternatives=0)[0]
+
+
+def route_index(points, route_km, step_km=1.5):
+    """Points every ~1.5 km along the road with their route km: [(lat, lon, km), ...].
+
+    Used to find how far along the road a charger is."""
+    n = max(10, min(1000, int(route_km / step_km)))
+    return [(lat, lon, route_km * k / n) for k, (lat, lon) in enumerate(sample_points(points, n))]
+
+
+def encode_polyline(points):
+    """Google "encoded polyline" text for a list of (lat, lon). Open Charge Map understands it."""
+    out, prev_lat, prev_lon = [], 0, 0
+    for lat, lon in points:
+        for value, prev in ((lat, prev_lat), (lon, prev_lon)):
+            d = int(round(value * 1e5)) - int(round(prev * 1e5))
+            d = ~(d << 1) if d < 0 else d << 1
+            while d >= 0x20:
+                out.append(chr((0x20 | (d & 0x1F)) + 63))
+                d >>= 5
+            out.append(chr(d + 63))
+        prev_lat, prev_lon = lat, lon
+    return "".join(out)
 
 
 def distance_km(a, b):

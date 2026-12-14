@@ -54,7 +54,7 @@ def route_runs(points, route_km, socs):
 def segment_socs(segments, profile):
     """Battery level when reaching the end of each segment (before any charging)."""
     first = {}
-    for km, soc in profile:
+    for km, soc, *_ in profile:
         first.setdefault(round(km, 6), soc)
     return [first.get(round(s["end_km"], 6), 0.0) for s in segments]
 
@@ -71,7 +71,7 @@ def charger_popup(c, car, pit=None):
     if c.get("cost"):
         lines.append(f"Cost: {c['cost']}")
     if c["kw"] < 25:
-        lines.append("<i>Slow charger: not used for pit stops</i>")
+        lines.append("<i>Slow charger: only used when a road has no fast option</i>")
     if pit:
         lines.append("<hr style='margin:4px 0'><b>Your pit stop</b>")
         lines.append(f"Arrive after {fmt_hours(pit['arrive_hours'])} with {pit['arrive_soc'] * 100:.0f}%")
@@ -92,33 +92,55 @@ def start_view(points, height_px=440, width_px=700):
     return centre, max(4, min(12, zoom))
 
 
-def build_map(trip, best, car):
-    centre, zoom = start_view(trip["points"])
+def build_map(trip, routes, route_i, best, car):
+    """routes: all roads; route_i: the road of the recommended plan (or the main road)."""
+    route = routes[route_i]
+    centre, zoom = start_view([p for r in routes for p in r["points"]])
     m = folium.Map(location=centre, zoom_start=zoom, tiles=None, control_scale=True)
     folium.TileLayer(ESRI.format("World_Dark_Gray_Base"), attr=ESRI_CREDIT, name="Dark", max_zoom=16).add_to(m)
     folium.TileLayer("OpenStreetMap", name="Street map", show=False).add_to(m)
     folium.TileLayer(ESRI.format("World_Dark_Gray_Reference"), attr=ESRI_CREDIT, name="Place names",
                      overlay=True, max_zoom=16).add_to(m)
 
-    # The route, coloured by the battery level of the recommended strategy.
-    route = folium.FeatureGroup(name="Route (battery level)")
+    # Other roads: grey, so you can see the options.
+    if len(routes) > 1:
+        others = folium.FeatureGroup(name="Other roads")
+        for i, r in enumerate(routes):
+            if i != route_i:
+                folium.PolyLine(r["points"], color="#8a8a99", weight=5, opacity=0.7, dash_array="8 8",
+                                tooltip=f"Other road: {r['km']:.0f} km").add_to(others)
+        others.add_to(m)
+
+    # The chosen road, coloured by the battery level of the recommended strategy.
+    line = folium.FeatureGroup(name="Your road (battery level)")
     if best:
-        socs = segment_socs(trip["segments"], best["result"]["profile"])
-        for color, line in route_runs(trip["points"], trip["km"], socs):
-            folium.PolyLine(line, color=color, weight=6, opacity=0.9).add_to(route)
+        socs = segment_socs(route["segments"], best["result"]["profile"])
+        for color, part in route_runs(route["points"], route["km"], socs):
+            folium.PolyLine(part, color=color, weight=6, opacity=0.9).add_to(line)
     else:
-        folium.PolyLine(trip["points"], color="#e10600", weight=6).add_to(route)
-    route.add_to(m)
+        folium.PolyLine(route["points"], color="#e10600", weight=6).add_to(line)
+    line.add_to(m)
+
+    # Live traffic (TomTom): jams drawn on top of the road.
+    traffic = route.get("traffic")
+    if traffic and traffic["sections"]:
+        jams = folium.FeatureGroup(name="Live traffic")
+        for sec in traffic["sections"]:
+            slow = (sec["speed"] or 99) < 20
+            folium.PolyLine(sec["points"], color="#ff2a2a" if slow else "#ff8c00", weight=9, opacity=0.85,
+                            tooltip=f"Traffic ({sec['kind']}): +{sec['delay_min']:.0f} min, "
+                                    f"about {sec['speed'] or '?'} km/h").add_to(jams)
+        jams.add_to(m)
 
     folium.Marker(trip["start"], tooltip="Start: " + trip["from"],
                   icon=folium.Icon(color="blue", icon="play")).add_to(m)
     folium.Marker(trip["end"], tooltip="Finish: " + trip["to"],
                   icon=folium.Icon(color="black", icon="flag")).add_to(m)
 
-    # Every charger near the road (demo files saved before this feature only have the fast ones).
-    pits = {(s["lat"], s["lon"]): s for s in best["stops"]} if best else {}
-    every = folium.FeatureGroup(name="All chargers on the route")
-    for c in trip.get("all_chargers") or trip["chargers"]:
+    # Every known charger near the chosen road.
+    pits = {(s["lat"], s["lon"]) for s in best["stops"]} if best else set()
+    every = folium.FeatureGroup(name="All chargers on your road")
+    for c in route.get("all_chargers") or route["chargers"]:
         if (c["lat"], c["lon"]) in pits:
             continue
         folium.CircleMarker([c["lat"], c["lon"]], radius=7, color=power_color(c["kw"]), weight=2,
@@ -139,7 +161,7 @@ def build_map(trip, best, car):
     return m
 
 
-def timeline_rows(trip, best):
+def timeline_rows(trip, route, best):
     """Start, each pit stop and the finish, for the race timeline table."""
     if not best:
         return []
@@ -152,7 +174,7 @@ def timeline_rows(trip, best):
                      "Battery in": s["arrive_soc"] * 100,
                      "Charging": f"{s['charge_min']:.0f} min + 5 min stop",
                      "Battery out": s["leave_soc"] * 100})
-    rows.append({"Point": "Finish: " + trip["to"], "Route km": round(trip["km"]),
+    rows.append({"Point": "Finish: " + trip["to"], "Route km": round(route["km"]),
                  "Time from start": fmt_hours(result["hours"]),
                  "Battery in": result["arrival_soc"] * 100, "Charging": "", "Battery out": None})
     return rows

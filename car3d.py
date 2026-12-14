@@ -6,6 +6,8 @@ view shows the starting charge.
 three.js is loaded from a CDN, so this view needs internet; without it a short
 message is shown instead and the rest of the app still works.
 """
+import os
+
 import streamlit as st
 
 CDN = "https://cdn.jsdelivr.net/npm/three@0.170.0"
@@ -166,18 +168,21 @@ async function setup(state) {
 
 async function loadCar(state) {
   const { THREE, loader } = state;
-  const model = state.data.model;
+  const model = state.data.model_path;
   if (!model || state.shown === model) return;
   state.shown = model;
-  const url = new URL("app/static/models/" + model + ".glb", window.location.href).href;
+  state.msg.style.display = "flex";
+  state.msg.textContent = "Loading 3D car...";
+  const url = new URL(model, window.location.href).href;
   const gltf = await loader.loadAsync(url);
   if (state.shown !== model) return;  // the user picked another car meanwhile
+  const real = !!state.data.real;
 
   const car = gltf.scene;
   const wheels = [];
   car.traverse((o) => {
-    if (o.name.startsWith("wheel")) wheels.push(o);
-    if (o.isMesh) {
+    if (!real && o.name.startsWith("wheel")) wheels.push(o);
+    if (o.isMesh && !real) {  // only the Kenney stand-ins get our paint; real models keep theirs
       const m = o.material;
       if (m.map) m.map = repaint(THREE, m.map, state.data.body_hue);
       m.metalness = 0.35;
@@ -249,12 +254,24 @@ export default function (component) {
 _CAR_3D = st.components.v2.component("ev_pit_wall_car_3d", html=HTML, css=CSS, js=JS)
 
 
-def car_3d(car_name, model, battery_kwh, soc, *, key="car_3d"):
-    """Show the 3D car. model is a file name in static/models (without .glb).
+HERE = os.path.dirname(os.path.abspath(__file__))
 
-    soc (0-1) sets the battery gauge and the glow under the car."""
-    label = (f"3D model of the {car_name}. Battery of {battery_kwh} kWh, "
+
+def model_for(car):
+    """(web path, is_real, credit, credit_url) of the 3D model to show for a car.
+
+    A lookalike model in static/models/real/ wins; otherwise the Kenney stand-in."""
+    real = car.get("real_model")
+    if real and os.path.exists(os.path.join(HERE, "static", "models", "real", real + ".glb")):
+        return f"app/static/models/real/{real}.glb", True, car.get("credit"), car.get("credit_url")
+    return f"app/static/models/{car['model']}.glb", False, "Kenney Car Kit (CC0), stand-in shape", None
+
+
+def car_3d(car_name, car, soc, *, key="car_3d"):
+    """Show the 3D car. soc (0-1) sets the battery gauge and the glow under the car."""
+    path, real, _, _ = model_for(car)
+    label = (f"3D model of the {car_name}. Battery of {car['battery_kwh']} kWh, "
              f"starting {soc * 100:.0f}% charged.")
-    data = {"model": model, "body_hue": BODY_HUE.get(model), "battery_kwh": battery_kwh,
-            "soc": soc, "label": label, "libs": LIBS}
+    data = {"model_path": path, "real": real, "body_hue": None if real else BODY_HUE.get(car["model"]),
+            "battery_kwh": car["battery_kwh"], "soc": soc, "label": label, "libs": LIBS}
     return _CAR_3D(data=data, key=key, height=300)

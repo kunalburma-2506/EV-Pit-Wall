@@ -11,15 +11,16 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
-from route import distance_km
+from route import distance_km, encode_polyline, route_index, sample_points
 
 WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
 OCM_URL = "https://api.openchargemap.io/v3/poi/"
 HEADERS = {"User-Agent": "EV-Pit-Wall-hackathon/1.0"}
 BACKUP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "chargers_backup.json")
 
-MIN_KW = 25          # ignore slow chargers
-CHECK_EVERY_KM = 40  # look for chargers every 40 km along the route
+MIN_KW = 25          # "fast" chargers: the planner uses these first
+SLOW_MIN_KW = 7      # slower AC chargers: only used when a road has no fast option
+CHECK_EVERY_KM = 40  # old method: look for chargers every 40 km along the route
 SEARCH_RADIUS_KM = 20
 MAX_OFF_ROUTE_KM = 5  # a charger further than this from the road is a detour
 
@@ -39,20 +40,24 @@ def get_temperature(lat, lon):
         return 25.0
 
 
-def snap_to_route(charger, segments):
-    """Give a charger an at_km (route km of the nearest segment end).
+def snap_to_route(charger, segments, index=None):
+    """Give a charger an at_km: how far along the road it is.
 
+    index: [(lat, lon, km), ...] points every ~1.5 km (route.route_index). Without it the
+    segment ends are used, which is rough on long routes (they can be 20 km apart).
     Returns None if the charger is too far from the road or at the very start/end.
     """
-    best = min(segments, key=lambda s: distance_km((s["lat"], s["lon"]), (charger["lat"], charger["lon"])))
-    off_km = distance_km((best["lat"], best["lon"]), (charger["lat"], charger["lon"]))
+    places = index or [(s["lat"], s["lon"], s["end_km"]) for s in segments]
+    here = (charger["lat"], charger["lon"])
+    lat, lon, at_km = min(places, key=lambda p: distance_km((p[0], p[1]), here))
+    off_km = distance_km((lat, lon), here)
     route_km = segments[-1]["end_km"]
     if off_km > MAX_OFF_ROUTE_KM:
         return None
-    if best["end_km"] < 10 or best["end_km"] > route_km - 10:
+    if at_km < 10 or at_km > route_km - 10:
         return None  # a stop at the start or finish is pointless
     snapped = dict(charger)
-    snapped["at_km"] = best["end_km"]
+    snapped["at_km"] = round(at_km, 1)
     snapped["off_km"] = round(off_km, 1)
     return snapped
 
@@ -115,13 +120,50 @@ def parse_ocm(pois):
     return found
 
 
-def find_route_chargers(segments, key):
-    """Every 40 km, look for chargers near the road.
+def ocm_along(points, key):
+    """ONE Open Charge Map call for chargers within 10 km of the whole road."""
+    response = requests.get(
+        OCM_URL,
+        params={"output": "json", "polyline": encode_polyline(sample_points(points, 150)),
+                "distance": 10, "distanceunit": "KM", "maxresults": 2000,
+                "compact": "true", "verbose": "false", "key": key},
+        headers=HEADERS, timeout=30,
+    )
+    if not response.ok:
+        raise RuntimeError(f"Open Charge Map error {response.status_code}")  # no key in the text
+    return parse_ocm(response.json())
 
-    Returns (chosen, every): chosen = the fastest charger (25 kW or more) of each
-    check, used by the planner; every = all chargers near the road, for the map.
-    Checks are sent a few at a time, which is much faster than one by one.
+
+def split_chargers(found, segments, index=None):
+    """Snap chargers to the road. Returns (fast, every): fast = 25 kW+ for the planner
+    (one per spot), every = all of them for the map."""
+    every = {}
+    for charger in found:
+        snapped = snap_to_route(charger, segments, index)
+        if snapped:
+            every[(round(snapped["lat"], 4), round(snapped["lon"], 4))] = snapped  # drop duplicates
+    fast = {}
+    for c in every.values():
+        if c["kw"] >= MIN_KW:
+            spot = round(c["at_km"])  # several chargers at one place: keep the fastest
+            if spot not in fast or c["kw"] > fast[spot]["kw"]:
+                fast[spot] = c
+    by_km = lambda c: c["at_km"]
+    return sorted(fast.values(), key=by_km), sorted(every.values(), key=by_km)
+
+
+def find_route_chargers(segments, key, points=None):
+    """Chargers near the road. Returns (fast, every), see split_chargers.
+
+    With the road's points: one search along the whole road. Otherwise (or if that
+    fails): a search every 40 km, a few at a time.
     """
+    index = route_index(points, segments[-1]["end_km"]) if points else None
+    if points:
+        try:
+            return split_chargers(ocm_along(points, key), segments, index)
+        except Exception:
+            pass  # fall back to searching point by point
     checks = []
     next_check = CHECK_EVERY_KM
     for seg in segments:
@@ -131,60 +173,38 @@ def find_route_chargers(segments, key):
     # 4 at a time: fast, but gentle enough that the free server doesn't refuse us.
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda seg: ocm_search(seg["lat"], seg["lon"], key), checks))
-
-    chosen, every = {}, {}
-    for found in results:
-        candidates = []
-        for charger in found:
-            snapped = snap_to_route(charger, segments)
-            if not snapped:
-                continue
-            every[(snapped["lat"], snapped["lon"])] = snapped  # searches overlap: keep one
-            if snapped["kw"] >= MIN_KW:
-                candidates.append(snapped)
-        if candidates:
-            fastest = max(candidates, key=lambda c: c["kw"])
-            # Two checks can find the same charger; keep one per route km.
-            chosen[fastest["at_km"]] = fastest
-    by_km = lambda c: c["at_km"]
-    return sorted(chosen.values(), key=by_km), sorted(every.values(), key=by_km)
+    return split_chargers([c for found in results for c in found], segments, index)
 
 
-def load_backup(segments):
-    """Chargers from data/chargers_backup.json that lie on this route.
-
-    Returns (chosen, every), like find_route_chargers."""
+def backup_list():
     try:
         with open(BACKUP_FILE, encoding="utf-8") as f:
-            data = json.load(f)
+            return json.load(f).get("chargers", [])
     except (OSError, ValueError):
-        return [], []
-    on_route, every = {}, []
-    for charger in data.get("chargers", []):
-        snapped = snap_to_route(charger, segments)
-        if not snapped:
-            continue
-        every.append(snapped)
-        if snapped["kw"] >= MIN_KW:
-            old = on_route.get(snapped["at_km"])
-            if old is None or snapped["kw"] > old["kw"]:
-                on_route[snapped["at_km"]] = snapped
-    by_km = lambda c: c["at_km"]
-    return sorted(on_route.values(), key=by_km), sorted(every, key=by_km)
+        return []
 
 
-def get_chargers(segments):
-    """Returns (chargers, source, every).
+def load_backup(segments, points=None):
+    """Chargers from data/chargers_backup.json that lie on this route. Returns (fast, every)."""
+    index = route_index(points, segments[-1]["end_km"]) if points else None
+    return split_chargers(backup_list(), segments, index)
 
-    chargers: the ones the planner may use. source: "live" or "backup".
-    every: all chargers near the road (also slow ones), for the map."""
+
+def get_chargers(segments, points=None):
+    """Returns (fast, source, every).
+
+    fast: chargers of 25 kW+ the planner may use. source: "live" or "backup".
+    every: all chargers near the road (also slow ones), for the map.
+    Live results are topped up with our checked backup list for this road."""
     key = os.environ.get("OCM_KEY", "").strip()
     if key:
         try:
-            live, every = find_route_chargers(segments, key)
-            if live:
-                return live, "live", every
+            _, live_every = find_route_chargers(segments, key, points)
+            if live_every:
+                index = route_index(points, segments[-1]["end_km"]) if points else None
+                fast, every = split_chargers(live_every + backup_list(), segments, index)
+                return fast, "live", every
         except Exception:
             pass  # bad key, no internet, server down -> use the backup list
-    chosen, every = load_backup(segments)
-    return chosen, "backup", every
+    fast, every = load_backup(segments, points)
+    return fast, "backup", every

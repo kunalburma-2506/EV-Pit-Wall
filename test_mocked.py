@@ -12,6 +12,7 @@ import route
 class FakeResponse:
     def __init__(self, data, status=200):
         self.data, self.status_code = data, status
+        self.ok = status < 400
 
     def json(self):
         return self.data
@@ -41,6 +42,14 @@ def fake_get(url, params=None, **kwargs):
         return FakeResponse({"elevation": [200 + 2 * i for i in range(n)]})  # gentle climb
     if "forecast" in url:
         return FakeResponse({"current": {"temperature_2m": 31.5}})
+    if "openchargemap" in url and "polyline" in params:  # one search along the whole road
+        return FakeResponse([
+            {"AddressInfo": {"Title": "Fast one", "Latitude": lat, "Longitude": 76.001},
+             "Connections": [{"PowerKW": 60}, {"PowerKW": 22}]} for lat in (27.8, 28.3, 28.6)
+        ] + [{"AddressInfo": {"Title": "Slow one", "Latitude": 28.0, "Longitude": 76.0},
+              "Connections": [{"PowerKW": 7.4}]},
+             {"AddressInfo": {"Title": "Far away", "Latitude": 28.0, "Longitude": 77.0},
+              "Connections": [{"PowerKW": 150}]}])
     if "openchargemap" in url:
         lat = params["latitude"]
         return FakeResponse([
@@ -122,16 +131,20 @@ def test_backup_chargers():
 def test_load_trip_and_demo_cache():
     tmp = tempfile.mkdtemp()
     try:
-        with mock.patch.object(engine, "DATA_DIR", tmp), mock.patch.dict(os.environ, {"OCM_KEY": "fake"}):
+        with mock.patch.object(engine, "DATA_DIR", tmp), \
+            mock.patch.dict(os.environ, {"OCM_KEY": "fake", "TOMTOM_KEY": ""}):
             with mock.patch("requests.get", fake_get):
                 trip = engine.load_trip_cached("Alpha", "Beta")  # online: saves file
             assert os.path.exists(os.path.join(tmp, "trip_alpha_beta.json"))
-            assert trip["temp"] == 31.5 and trip["charger_source"] == "live"
-            assert len(trip["all_chargers"]) >= len(trip["chargers"])
-            assert any(s["slope"] > 0 for s in trip["segments"])  # heights were used
+            road = trip["routes"][0]
+            assert trip["temp"] == 31.5 and road["charger_source"] == "live"
+            assert {c["name"] for c in road["all_chargers"]} == {"Fast one", "Slow one"}
+            assert len(road["chargers"]) == 3                    # the planner only gets fast ones
+            assert any(s["slope"] > 0 for s in road["segments"])  # heights were used
+            assert road["traffic"] is None                       # no TomTom key in tests
             with mock.patch("requests.get", broken_get):
                 again = engine.load_trip_cached("Alpha", "Beta")  # offline: reads file
-            assert again["km"] == trip["km"]
+            assert again["routes"][0]["km"] == road["km"]
             result = engine.plan_trip(again, engine.DEFAULT_PARAMS)
             assert result["plans"]
     finally:
