@@ -15,6 +15,8 @@ LIBS = {
     "three": CDN + "/+esm",
     "gltf": CDN + "/examples/jsm/loaders/GLTFLoader.js/+esm",
     "room": CDN + "/examples/jsm/environments/RoomEnvironment.js/+esm",
+    # The real car models are compressed (meshopt) to load fast; this unpacks them.
+    "meshopt": CDN + "/examples/jsm/libs/meshopt_decoder.module.js/+esm",
 }
 
 # The body colour of each Kenney model (a hue on the colour wheel, 0-360).
@@ -90,10 +92,11 @@ function repaint(THREE, texture, hue) {
 
 async function setup(state) {
   const libs = state.data.libs;
-  const [THREE, { GLTFLoader }, { RoomEnvironment }] = await Promise.all(
-    [import(libs.three), import(libs.gltf), import(libs.room)]);
+  const [THREE, { GLTFLoader }, { RoomEnvironment }, { MeshoptDecoder }] = await Promise.all(
+    [import(libs.three), import(libs.gltf), import(libs.room), import(libs.meshopt)]);
   state.THREE = THREE;
   state.loader = new GLTFLoader();
+  state.loader.setMeshoptDecoder(MeshoptDecoder);
   const { root, canvas } = state;
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
