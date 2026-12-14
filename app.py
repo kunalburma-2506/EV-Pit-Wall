@@ -86,6 +86,7 @@ if plan_clicked:
             st.session_state.base = plan_trip_cached(trip, params)
             st.session_state.chat = []
             st.session_state.radio_history = []  # a new trip starts a new radio conversation
+            st.session_state.new_trip = True
         except ValueError as e:
             st.error(str(e))
         except Exception as e:
@@ -134,21 +135,19 @@ route = routes[route_i]
 car = CARS[base["params"]["car"]]
 params = base["params"]
 
-if st.session_state.get("message"):
-    st.warning(st.session_state.message)
+message = st.session_state.get("message")
+if message and message.startswith("Demo mode"):
+    st.info(message, icon=":material/save:")
+elif message:
+    st.warning(message, icon=":material/wifi_off:")
 
-source = "Open Charge Map" if route["charger_source"] == "live" else "backup list"
-hills = "flat (elevation unavailable)" if route.get("flat_road") else "with hills"
-traffic_note = (f"live traffic +{route['traffic']['delay_min']:.0f} min" if route.get("traffic")
-                else "no live traffic data")
-st.caption(f"{params['car']} · {trip['from']} → {trip['to']} · {len(routes)} road(s) checked · "
-           f"this road {route['km']:.0f} km {hills} · {trip['temp']:.0f} °C · {traffic_note} · "
-           f"{len(route['chargers'])} fast chargers known ({source})")
-
-# ---------------- Headline numbers ----------------
+# ---------------- Headline numbers (always visible) ----------------
+roads = f"{len(routes)} road{'s' if len(routes) != 1 else ''} checked"
+st.subheader(f":material/sports_score: {trip['from'].split(',')[0]} → {trip['to'].split(',')[0]}")
+st.caption(f"{params['car']} · {route['km']:.0f} km · {roads} · {trip['temp']:.0f} °C")
 if best is None:
-    st.error("No road has enough known chargers for this car. See \"Why no plan\" below: the trip "
-             "forecast shows where the battery would run out.", icon=":material/ev_station:")
+    st.error("No safe plan: the known chargers are too far apart for this car. "
+             "The **Strategy** tab explains where the gap is.", icon=":material/ev_station:")
 else:
     r = best["risk"]
     c1, c2, c3 = st.columns(3)
@@ -160,110 +159,122 @@ else:
     with c3.container(border=True):
         st.metric(":material/speed: Likely time range", f"{fmt_hours(r['fast'])} – {fmt_hours(r['slow'])}")
 
-# ---------------- Trip forecast ----------------
-st.subheader(":material/query_stats: Trip forecast")
-fc = forecast_summary(route, best, params, car, trip["temp"])
-f1, f2, f3, f4 = st.columns(4)
-f1.metric("Range on your start charge", f"{fc['start_range_km']:.0f} km",
-          help=f"From {params['start_soc'] * 100:.0f}% down to 10% at {params['speed']} km/h, flat road.")
-f2.metric("Energy for the trip", f"{fc['energy_kwh']:.0f} kWh",
-          help=f"Your battery holds {car['battery_kwh']} kWh. Includes hills, temperature and traffic.")
-f3.metric("Average use", f"{fc['use_per_100']:.1f} kWh/100 km")
-f4.metric("Driving / charging", f"{fmt_hours(fc['drive_hours'])} / {fmt_hours(fc['charge_hours'])}",
-          help="Planned, without random queues.")
-if fc["runs_out_km"]:
-    st.caption(f"Without charging, the battery would reach 10% at about km {fc['runs_out_km']:.0f} "
-               f"of {route['km']:.0f}.")
-else:
-    st.caption("You can reach the finish without charging.")
-st.dataframe(
-    pd.DataFrame(checkpoints(route, best, params, car, trip["temp"])), hide_index=True,
-    column_config={"Battery": st.column_config.ProgressColumn("Battery", format="%.0f%%", min_value=0, max_value=100)},
-)
+TABS = [":material/flag: Strategy", ":material/route: Map", ":material/query_stats: Forecast",
+        ":material/headset_mic: Team radio"]
+if st.session_state.pop("new_trip", False):
+    st.session_state.results_tab = TABS[0]  # a new trip opens on the strategy
+strategy_tab, map_tab, forecast_tab, radio_tab = st.tabs(TABS, key="results_tab", on_change="rerun")
 
-# ---------------- Track map ----------------
-st.subheader(":material/route: Track map")
-centre, zoom = start_view([p for rd in routes for p in rd["points"]])
-st_folium(build_map(trip, routes, route_i, best, car), height=460, use_container_width=True,
-          returned_objects=[], center=centre, zoom=zoom, key=f"map_{trip['from']}_{trip['to']}")
-every = route.get("all_chargers") or route["chargers"]
-st.caption(f"Your road is coloured by battery level (green above 50%, yellow 20–50%, red below 20%); "
-           f"other roads are grey dashes. Dots = {len(every)} known chargers: blue 50 kW+, yellow 25–50 kW, "
-           "grey slower. Orange/red bands = live traffic. Click anything for details; the layers button "
-           "switches map style.")
+# ---------------- Strategy ----------------
+with strategy_tab:
+    if strategy_tab.open:
+        if base["plans"]:
+            cols = st.columns(len(base["plans"]))
+            for col, plan in zip(cols, base["plans"]):
+                with col.container(border=True, height="stretch"):
+                    tag = " :green-badge[:material/check: Recommended]" if plan["recommended"] else ""
+                    st.markdown(f"**{plan['name']}**{tag}")
+                    st.caption(plan["desc"])
+                    st.metric("Race time", fmt_hours(plan["risk"]["typical"]))
+                    st.markdown(f"Safe: **{fmt_pct(plan['risk']['p_safe'])}** · "
+                                f"arrive with **{plan['result']['arrival_soc'] * 100:.0f}%**")
+                    stops = plan["result"]["stops"]
+                    with st.expander(f"{len(stops)} pit stop{'s' if len(stops) != 1 else ''}"):
+                        for i, s in enumerate(stops, 1):
+                            st.caption(f"**Pit {i}** · km {s['at_km']:.0f} · {s['name']} · {s['kw']:.0f} kW · "
+                                       f"arrive {s['arrive_soc'] * 100:.0f}%, charge {s['charge_min']:.0f} min")
+                        if not stops:
+                            st.caption("No pit stop: one stint to the flag.")
 
-# ---------------- Strategy cards ----------------
-st.subheader(":material/flag: Pit strategies")
-if base["plans"]:
-    cols = st.columns(len(base["plans"]))
-    for col, plan in zip(cols, base["plans"]):
-        with col.container(border=True, height="stretch"):
-            st.markdown(f"#### {plan['name']}")
-            st.caption(plan["desc"])
-            if plan["recommended"]:
-                st.badge("Recommended", icon=":material/check:", color="green")
-            st.metric("Race time (typical)", fmt_hours(plan["risk"]["typical"]))
-            st.write(f"Battery stays above 10%: **{fmt_pct(plan['risk']['p_safe'])}**")
-            st.write(f"Arrive with: {plan['result']['arrival_soc'] * 100:.0f}%")
-            with st.expander(f"{plan['stop_count']} pit stop{'s' if plan['stop_count'] != 1 else ''}"):
-                for i, s in enumerate(plan["result"]["stops"], 1):
-                    st.caption(f"Pit {i}: {s['name']} · km {s['at_km']:.0f} · {s['kw']:.0f} kW · "
-                               f"arrive {s['arrive_soc'] * 100:.0f}% · charge {s['charge_min']:.0f} min")
-                if not plan["stops"]:
-                    st.caption("No pit stop: one stint to the flag")
-if base["skipped"]:
-    st.markdown("**Why no plan**" if not base["plans"] else "**Roads left out**")
-    for note in base["skipped"]:
-        st.caption(":material/close: " + note)
+        st.info(explain_plan(best, base["plans"]), title="Why this plan", icon=":material/psychology:")
 
-st.info(explain_plan(best, base["plans"]), title="Why this plan", icon=":material/psychology:")
+        if base["skipped"]:
+            with st.expander("Why no plan" if not base["plans"] else "Roads left out",
+                             icon=":material/do_not_disturb_on:", expanded=not base["plans"]):
+                for note in base["skipped"]:
+                    st.markdown("- " + note)
 
-# ---------------- Battery "tyre wear" ----------------
-if base["plans"]:
-    st.subheader(":material/battery_horiz_050: Battery \"tyre wear\"")
-    rows = []
-    for plan in base["plans"]:
-        for km, soc, _ in plan["result"]["profile"]:
-            rows.append({"km": km, "battery %": soc * 100, "strategy": plan["name"]})
-    st.line_chart(pd.DataFrame(rows), x="km", y="battery %", color="strategy")
+        if base["plans"]:
+            st.markdown("**Battery \"tyre wear\"**")
+            rows = [{"km": km, "battery %": soc * 100, "strategy": plan["name"]}
+                    for plan in base["plans"] for km, soc, _ in plan["result"]["profile"]]
+            st.line_chart(pd.DataFrame(rows), x="km", y="battery %", color="strategy", height=280)
+
+# ---------------- Map ----------------
+with map_tab:
+    if map_tab.open:
+        centre, zoom = start_view([p for rd in routes for p in rd["points"]])
+        st_folium(build_map(trip, routes, route_i, best, car), height=480, use_container_width=True,
+                  returned_objects=[], center=centre, zoom=zoom, key=f"map_{trip['from']}_{trip['to']}")
+        every = route.get("all_chargers") or route["chargers"]
+        source = "Open Charge Map" if route["charger_source"] == "live" else "the backup list"
+        st.caption(f"Road colour = battery (green > 50%, yellow 20–50%, red < 20%). Grey dashes = other roads. "
+                   f"Dots = {len(every)} chargers from {source} (blue 50 kW+, yellow 25–50 kW, grey slower). "
+                   "Click anything for details.")
+
+# ---------------- Forecast ----------------
+with forecast_tab:
+    if forecast_tab.open:
+        fc = forecast_summary(route, best, params, car, trip["temp"])
+        f1, f2, f3, f4 = st.columns(4)
+        f1.metric("Range on start charge", f"{fc['start_range_km']:.0f} km",
+                  help=f"From {params['start_soc'] * 100:.0f}% down to 10% at {params['speed']} km/h, flat road.")
+        f2.metric("Energy needed", f"{fc['energy_kwh']:.0f} kWh",
+                  help=f"Your battery holds {car['battery_kwh']} kWh. Includes hills, temperature and traffic.")
+        f3.metric("Average use", f"{fc['use_per_100']:.1f} kWh/100 km")
+        f4.metric("Driving / charging", f"{fmt_hours(fc['drive_hours'])} / {fmt_hours(fc['charge_hours'])}",
+                  help="Planned times, without random queues.")
+        hills = "Flat road assumed (no elevation data)." if route.get("flat_road") else "Hills included."
+        traffic = (f"Live traffic adds {route['traffic']['delay_min']:.0f} min." if route.get("traffic")
+                   else "No live traffic data.")
+        runs_out = (f"Without charging, the battery hits 10% at km {fc['runs_out_km']:.0f}."
+                    if fc["runs_out_km"] else "You can reach the finish without charging.")
+        st.caption(f"{runs_out} {hills} {traffic}")
+        st.dataframe(
+            pd.DataFrame(checkpoints(route, best, params, car, trip["temp"])), hide_index=True,
+            column_config={"Battery": st.column_config.ProgressColumn(
+                "Battery", format="%.0f%%", min_value=0, max_value=100)},
+        )
 
 # ---------------- Team radio ----------------
-st.subheader(":material/headset_mic: Team radio")
-use_claude = radio.available()
-if use_claude:
-    st.caption("Ask your race engineer anything about this trip. Answers come from Claude, using this "
-               "trip's data; every what-if is calculated by the app's own simulator, never guessed.")
-else:
-    st.caption("Ask your race engineer a what-if. " + HELP +
-               " (Set ANTHROPIC_API_KEY to let Claude answer any trip question.)")
-AVATARS = {"user": ":material/sports_motorsports:", "assistant": ":material/headset_mic:"}
-for role, text in st.session_state.chat:
-    st.chat_message(role, avatar=AVATARS[role]).markdown(text)
-
-question = st.chat_input("Radio the pit wall, e.g. are there any chargers I can stop at?")
-if question:
-    st.chat_message("user", avatar=AVATARS["user"]).markdown(question)
-    if use_claude:
-        with st.chat_message("assistant", avatar=AVATARS["assistant"]):
-            answer = st.write_stream(radio.ask(
-                claude_client(), st.session_state.setdefault("radio_history", []), question,
-                trip, routes, base, lambda p: plan_trip_cached(trip, p)))
-    else:
-        new_params, changes = parse_whatif(question, params)
-        if not changes:
-            answer = "Sorry, I didn't catch that. " + HELP
+with radio_tab:
+    if radio_tab.open:
+        use_claude = radio.available()
+        if use_claude:
+            st.caption("Ask anything about this trip. Claude answers from the trip data, and every "
+                       "what-if is worked out by the app's own simulator.")
         else:
-            new = plan_trip_cached(trip, new_params)
-            answer = f"If you {', '.join(changes)}: {compare(best, new['best'])}"
-            if new["best"]:
-                answer += f"\n\nBest plan then: **{new['best']['name']}** ({new['best']['desc']}), {describe_stops(new['best'])}."
-                if new["best"]["risk"]["p_safe"] < 0.90:
-                    answer += "\n\n⚠️ Box, box: no strategy reaches 90% confidence with that change."
-    st.session_state.chat += [("user", question), ("assistant", answer if isinstance(answer, str) else str(answer))]
-    st.rerun()
+            st.caption("Ask a what-if. " + HELP)
+        AVATARS = {"user": ":material/sports_motorsports:", "assistant": ":material/headset_mic:"}
+        for role, text in st.session_state.chat:
+            st.chat_message(role, avatar=AVATARS[role]).markdown(text)
+
+        question = st.chat_input("Radio the pit wall, e.g. what if I start at 70%?")
+        if question:
+            st.chat_message("user", avatar=AVATARS["user"]).markdown(question)
+            if use_claude:
+                with st.chat_message("assistant", avatar=AVATARS["assistant"]):
+                    answer = st.write_stream(radio.ask(
+                        claude_client(), st.session_state.setdefault("radio_history", []), question,
+                        trip, routes, base, lambda p: plan_trip_cached(trip, p)))
+            else:
+                new_params, changes = parse_whatif(question, params)
+                if not changes:
+                    answer = "Sorry, I didn't catch that. " + HELP
+                else:
+                    new = plan_trip_cached(trip, new_params)
+                    answer = f"If you {', '.join(changes)}: {compare(best, new['best'])}"
+                    if new["best"]:
+                        answer += (f"\n\nBest plan then: **{new['best']['name']}** ({new['best']['desc']}), "
+                                   f"{describe_stops(new['best'])}.")
+                        if new["best"]["risk"]["p_safe"] < 0.90:
+                            answer += "\n\n⚠️ Box, box: no strategy reaches 90% confidence with that change."
+            st.session_state.chat += [("user", question),
+                                      ("assistant", answer if isinstance(answer, str) else str(answer))]
+            st.rerun()
 
 st.divider()
-st.caption("Honest note: the energy model is simplified; the random variation in the risk check "
-           "(energy ±8%, speed ±5%, temperature ±2 °C, 30% chance of a ~10 min queue) and the +10% "
-           "stop-and-go traffic penalty are assumptions, not measured data. Charger data comes from "
-           "Open Charge Map and is incomplete in many places.")
+st.caption("Honest note: the energy model is simplified. The risk check's random variation (energy ±8%, "
+           "speed ±5%, temperature ±2 °C, a 30% chance of a ~10 min queue) and the +10% stop-and-go "
+           "traffic penalty are assumptions, not measured data. Charger data from Open Charge Map is "
+           "incomplete in many places.")
