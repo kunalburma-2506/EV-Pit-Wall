@@ -4,22 +4,27 @@ import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
 
+from car3d import car_3d
 from engine import DEFAULT_PARAMS, load_trip, load_trip_cached, plan_trip, read_cached_trip, save_trip
+from model import CARS, range_km
 from risk import fmt_hours, fmt_pct
 from whatif import HELP, compare, describe_stops, explain_plan, parse_whatif
 
 st.set_page_config(page_title="EV Pit Wall", page_icon="🏁", layout="wide")
 
+CAR_NAME = DEFAULT_PARAMS["car"]
+CAR = CARS[CAR_NAME]
+
 # ---------------- Sidebar ----------------
 with st.sidebar:
-    st.header("🏁 Race setup")
-    from_name = st.text_input("From", "Delhi")
-    to_name = st.text_input("To", "Chandigarh")
+    st.header(":material/sports_score: Race setup")
+    from_name = st.text_input("Start (grid)", "Delhi")
+    to_name = st.text_input("Finish (chequered flag)", "Chandigarh")
     start_pct = st.slider("Starting battery (%)", 20, 100, int(DEFAULT_PARAMS["start_soc"] * 100), step=5)
     speed = st.slider("Cruise speed (km/h)", 60, 120, DEFAULT_PARAMS["speed"], step=5)
     demo_mode = st.checkbox("Demo mode (use saved route, no internet needed)")
-    plan_clicked = st.button("Plan trip", type="primary", use_container_width=True)
-    st.caption(f"Car: {DEFAULT_PARAMS['car']}")
+    plan_clicked = st.button("Plan trip", type="primary", icon=":material/flag:", width="stretch")
+    st.caption(f"Car: {CAR_NAME}")
 
 
 def get_trip(from_name, to_name, demo_mode):
@@ -54,15 +59,36 @@ if plan_clicked:
             st.error(f"Could not load the route ({type(e).__name__}). Check the internet, "
                      "or tick Demo mode to use a saved route.")
 
-# ---------------- Main screen ----------------
-st.title("🏁 EV Pit Wall")
-st.caption("Plan charging like a pit stop, and see the risk.")
+# ---------------- Header ----------------
+st.title(":red[EV] Pit Wall")
+st.markdown(":red-badge[:material/sports_score: Race control] "
+            "Plan charging like a pit stop, and see the risk.")
+
+# ---------------- The car ----------------
+trip = st.session_state.get("trip")
+temp = trip["temp"] if trip else 25.0
+with st.container(border=True):
+    st.subheader(":material/electric_car: Your car")
+    details, model_view = st.columns([1, 1], vertical_alignment="center")
+    with details:
+        st.markdown(f"**{CAR_NAME}**")
+        a, b = st.columns(2)
+        a.metric("Battery capacity", f"{CAR['battery_kwh']} kWh")
+        b.metric("Charge at start", f"{CAR['battery_kwh'] * start_pct / 100:.0f} kWh",
+                 help=f"{start_pct}% of {CAR['battery_kwh']} kWh")
+        a.metric("Full-battery range", f"{range_km(CAR, speed, temp):.0f} km",
+                 help=f"100% to 0% on a flat road at {speed} km/h and {temp:.0f} °C. A rough guide.")
+        b.metric("Use at 80 km/h", f"{CAR['base_kwh_km'] * 100:.0f} kWh/100 km")
+        a.metric("Fastest charging", f"{CAR['max_dc_kw']} kW DC")
+        b.metric("Weight", f"{CAR['mass_kg']:,} kg")
+    with model_view:
+        car_3d(CAR_NAME, CAR["battery_kwh"], start_pct / 100)
+        st.caption("Battery modules light up to show the starting charge.")
 
 if "base" not in st.session_state:
-    st.info("Set your route on the left and press **Plan trip**.")
+    st.info("Set your route on the left and press **Plan trip**.", icon=":material/flag:")
     st.stop()
 
-trip = st.session_state.trip
 base = st.session_state.base
 best = base["best"]
 
@@ -74,18 +100,22 @@ road = "flat (elevation unavailable)" if trip.get("flat_road") else "with hills"
 st.caption(f"{trip['from']} → {trip['to']} · {trip['km']:.0f} km {road} · "
            f"{trip['temp']:.0f} °C · {len(trip['chargers'])} fast chargers on route ({source})")
 
-# Headline numbers
+# ---------------- Headline numbers ----------------
 if best is None:
     st.error("No strategy keeps the battery above 10% on this route. Try more starting charge or a slower speed.")
 else:
     r = best["risk"]
     c1, c2, c3 = st.columns(3)
-    c1.metric("Typical trip time", fmt_hours(r["typical"]))
-    c2.metric("Battery stays above 10%", fmt_pct(r['p_safe']))
-    c2.progress(r["p_safe"])
-    c3.metric("Likely time range", f"{fmt_hours(r['fast'])} – {fmt_hours(r['slow'])}")
+    with c1.container(border=True):
+        st.metric(":material/timer: Race time (typical)", fmt_hours(r["typical"]))
+    with c2.container(border=True):
+        st.metric(":material/battery_charging_full: Battery stays above 10%", fmt_pct(r["p_safe"]))
+        st.progress(r["p_safe"])
+    with c3.container(border=True):
+        st.metric(":material/speed: Likely time range", f"{fmt_hours(r['fast'])} – {fmt_hours(r['slow'])}")
 
-# Map
+# ---------------- Track map ----------------
+st.subheader(":material/route: Track map")
 m = folium.Map(location=trip["points"][len(trip["points"]) // 2], zoom_start=8, tiles="OpenStreetMap")
 folium.PolyLine(trip["points"], color="#e10600", weight=5).add_to(m)
 folium.Marker(trip["start"], tooltip="Start: " + trip["from"], icon=folium.Icon(color="blue", icon="play")).add_to(m)
@@ -100,40 +130,44 @@ for c in trip["chargers"]:
         folium.CircleMarker([c["lat"], c["lon"]], radius=5, color="gray", fill=True, tooltip=label).add_to(m)
 st_folium(m, height=420, use_container_width=True, returned_objects=[])
 
-# Strategy cards
-st.subheader("Strategies")
+# ---------------- Strategy cards ----------------
+st.subheader(":material/flag: Pit strategies")
 if base["plans"]:
     cols = st.columns(len(base["plans"]))
     for col, plan in zip(cols, base["plans"]):
-        with col.container(border=True):
-            tag = " ✅ RECOMMENDED" if plan["recommended"] else ""
-            st.markdown(f"**{plan['name']}**{tag}")
-            st.caption(f"{plan['stop_count']} stop(s): {describe_stops(plan)}")
-            st.write(f"Typical: **{fmt_hours(plan['risk']['typical'])}**")
+        with col.container(border=True, height="stretch"):
+            st.markdown(f"#### {plan['name']} · {plan['stop_count']}-stop")
+            if plan["recommended"]:
+                st.badge("Recommended", icon=":material/check:", color="green")
+            for i, s in enumerate(plan["stops"], 1):
+                st.caption(f"Pit {i}: {s['name']} · km {s['at_km']:.0f} · {s['kw']:.0f} kW")
+            if not plan["stops"]:
+                st.caption("No pit stop: one stint to the flag")
+            st.metric("Race time (typical)", fmt_hours(plan["risk"]["typical"]))
             st.write(f"Battery stays above 10%: **{fmt_pct(plan['risk']['p_safe'])}**")
             st.write(f"Arrive with: {plan['result']['arrival_soc'] * 100:.0f}%")
 for note in base["skipped"]:
-    st.caption("✖ " + note)
+    st.caption(":material/close: " + note)
 
-st.subheader("Why this plan")
-st.info(explain_plan(best, base["plans"]))
+st.info(explain_plan(best, base["plans"]), title="Why this plan", icon=":material/psychology:")
 
-# Battery "tyre wear" chart
+# ---------------- Battery "tyre wear" ----------------
 if base["plans"]:
-    st.subheader("Battery \"tyre wear\"")
+    st.subheader(":material/battery_horiz_050: Battery \"tyre wear\"")
     rows = []
     for plan in base["plans"]:
         for km, soc in plan["result"]["profile"]:
             rows.append({"km": km, "battery %": soc * 100, "strategy": plan["name"]})
     st.line_chart(pd.DataFrame(rows), x="km", y="battery %", color="strategy")
 
-# Team radio
-st.subheader("📻 Team radio")
-st.caption("Ask a what-if. The base plan stays the same; each answer is compared with it. " + HELP)
+# ---------------- Team radio ----------------
+st.subheader(":material/headset_mic: Team radio")
+st.caption("Ask your race engineer a what-if. The base plan stays the same; each answer is compared with it. " + HELP)
+AVATARS = {"user": ":material/sports_motorsports:", "assistant": ":material/headset_mic:"}
 for role, text in st.session_state.chat:
-    st.chat_message(role).markdown(text)
+    st.chat_message(role, avatar=AVATARS[role]).markdown(text)
 
-question = st.chat_input("e.g. What if I drive 10 km/h faster?")
+question = st.chat_input("Radio the pit wall, e.g. what if I drive 10 km/h faster?")
 if question:
     new_params, changes = parse_whatif(question, base["params"])
     if not changes:

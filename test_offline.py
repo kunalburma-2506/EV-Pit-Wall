@@ -1,6 +1,6 @@
 """Offline tests on a made-up 300 km route. Run: python test_offline.py"""
 from engine import DEFAULT_PARAMS, pick_best, plan_trip
-from model import CARS, kwh_per_km
+from model import CARS, kwh_per_km, range_km
 from planner import simulate_trip
 from risk import fmt_hours, run_risk
 from whatif import compare, explain_plan, parse_whatif
@@ -27,6 +27,7 @@ def test_model_numbers():
     up = kwh_per_km(80, 22, 0.01, CAR) - 0.16
     down = 0.16 - kwh_per_km(80, 22, -0.01, CAR)
     assert abs(down - 0.6 * up) < 1e-9                             # downhill gets 60% back
+    assert abs(range_km(CAR, 80, 22) - 250) < 1e-9                 # 40 kWh / 0.16 kWh per km
 
 
 def test_simulate_and_charging():

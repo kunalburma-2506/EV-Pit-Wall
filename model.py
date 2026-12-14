@@ -35,3 +35,8 @@ def kwh_per_km(speed, temp, slope, car):
         hill_energy = hill_energy * 0.6
 
     return flat_energy + hill_energy
+
+
+def range_km(car, speed, temp):
+    """How far a full battery (100% -> 0%) goes on a flat road. A rough guide only."""
+    return car["battery_kwh"] / kwh_per_km(speed, temp, 0, car)
