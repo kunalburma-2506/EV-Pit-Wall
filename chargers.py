@@ -6,6 +6,8 @@
 """
 import json
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
@@ -55,9 +57,25 @@ def snap_to_route(charger, segments):
     return snapped
 
 
-def ocm_search(lat, lon, key):
-    """Ask Open Charge Map for chargers near one point. Returns a list of chargers."""
-    response = requests.get(
+def ocm_search(lat, lon, key, tries=3):
+    """Ask Open Charge Map for chargers near one point. Returns a list of chargers.
+
+    If the server says "too many requests" (429), wait a moment and try again."""
+    for attempt in range(tries):
+        response = _ocm_get(lat, lon, key)
+        if response.status_code != 429 or attempt == tries - 1:
+            break
+        time.sleep(1.5 * (attempt + 1))
+    try:
+        response.raise_for_status()
+    except requests.HTTPError:
+        # The error text would contain the address with the key in it: hide the key.
+        raise RuntimeError(f"Open Charge Map error {response.status_code}") from None
+    return parse_ocm(response.json())
+
+
+def _ocm_get(lat, lon, key):
+    return requests.get(
         OCM_URL,
         params={
             "output": "json",
@@ -73,70 +91,100 @@ def ocm_search(lat, lon, key):
         headers=HEADERS,
         timeout=15,
     )
-    response.raise_for_status()
+
+
+def parse_ocm(pois):
+    """Turn Open Charge Map's answer into our simple charger dicts."""
     found = []
-    for poi in response.json():
+    for poi in pois:
         info = poi.get("AddressInfo") or {}
         powers = [c.get("PowerKW") or 0 for c in (poi.get("Connections") or [])]
         kw = max(powers) if powers else 0
         if info.get("Latitude") is None or info.get("Longitude") is None:
             continue
+        address = ", ".join(x for x in (info.get("AddressLine1"), info.get("Town")) if x)
         found.append({
             "name": info.get("Title") or "Charger",
             "kw": float(kw),
             "lat": info["Latitude"],
             "lon": info["Longitude"],
+            "address": address,
+            "points": poi.get("NumberOfPoints") or len(powers) or 1,
+            "cost": poi.get("UsageCost") or "",
         })
     return found
 
 
 def find_route_chargers(segments, key):
-    """Every 40 km, find the fastest charger (25 kW or more) near the road."""
-    chosen = {}
+    """Every 40 km, look for chargers near the road.
+
+    Returns (chosen, every): chosen = the fastest charger (25 kW or more) of each
+    check, used by the planner; every = all chargers near the road, for the map.
+    Checks are sent a few at a time, which is much faster than one by one.
+    """
+    checks = []
     next_check = CHECK_EVERY_KM
     for seg in segments:
-        if seg["end_km"] < next_check:
-            continue
-        next_check += CHECK_EVERY_KM
+        if seg["end_km"] >= next_check:
+            checks.append(seg)
+            next_check += CHECK_EVERY_KM
+    # 4 at a time: fast, but gentle enough that the free server doesn't refuse us.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda seg: ocm_search(seg["lat"], seg["lon"], key), checks))
+
+    chosen, every = {}, {}
+    for found in results:
         candidates = []
-        for charger in ocm_search(seg["lat"], seg["lon"], key):
-            if charger["kw"] < MIN_KW:
-                continue
+        for charger in found:
             snapped = snap_to_route(charger, segments)
-            if snapped:
+            if not snapped:
+                continue
+            every[(snapped["lat"], snapped["lon"])] = snapped  # searches overlap: keep one
+            if snapped["kw"] >= MIN_KW:
                 candidates.append(snapped)
         if candidates:
             fastest = max(candidates, key=lambda c: c["kw"])
             # Two checks can find the same charger; keep one per route km.
             chosen[fastest["at_km"]] = fastest
-    return sorted(chosen.values(), key=lambda c: c["at_km"])
+    by_km = lambda c: c["at_km"]
+    return sorted(chosen.values(), key=by_km), sorted(every.values(), key=by_km)
 
 
 def load_backup(segments):
-    """Chargers from data/chargers_backup.json that lie on this route."""
+    """Chargers from data/chargers_backup.json that lie on this route.
+
+    Returns (chosen, every), like find_route_chargers."""
     try:
         with open(BACKUP_FILE, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
-        return []
-    on_route = {}
+        return [], []
+    on_route, every = {}, []
     for charger in data.get("chargers", []):
         snapped = snap_to_route(charger, segments)
-        if snapped and snapped["kw"] >= MIN_KW:
+        if not snapped:
+            continue
+        every.append(snapped)
+        if snapped["kw"] >= MIN_KW:
             old = on_route.get(snapped["at_km"])
             if old is None or snapped["kw"] > old["kw"]:
                 on_route[snapped["at_km"]] = snapped
-    return sorted(on_route.values(), key=lambda c: c["at_km"])
+    by_km = lambda c: c["at_km"]
+    return sorted(on_route.values(), key=by_km), sorted(every, key=by_km)
 
 
 def get_chargers(segments):
-    """Returns (chargers, source). source is "live" or "backup"."""
+    """Returns (chargers, source, every).
+
+    chargers: the ones the planner may use. source: "live" or "backup".
+    every: all chargers near the road (also slow ones), for the map."""
     key = os.environ.get("OCM_KEY", "").strip()
     if key:
         try:
-            live = find_route_chargers(segments, key)
+            live, every = find_route_chargers(segments, key)
             if live:
-                return live, "live"
+                return live, "live", every
         except Exception:
             pass  # bad key, no internet, server down -> use the backup list
-    return load_backup(segments), "backup"
+    chosen, every = load_backup(segments)
+    return chosen, "backup", every

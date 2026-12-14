@@ -4,7 +4,7 @@
     {
       "name": "ev-pit-wall",
       "runtimeExecutable": "powershell",
-      "runtimeArgs": ["-NoProfile", "-Command", "$env:OCM_KEY = [Environment]::GetEnvironmentVariable('OCM_KEY','User'); .\\venv\\Scripts\\streamlit.exe run app.py --server.headless true --server.port 8501"],
+      "runtimeArgs": ["-NoProfile", "-Command", "$env:OCM_KEY = [Environment]::GetEnvironmentVariable('OCM_KEY','User'); .\\venv\\Scripts\\streamlit.exe run asgi_app.py --server.headless true --server.port 8501"],
       "port": 8501
     }
   ]

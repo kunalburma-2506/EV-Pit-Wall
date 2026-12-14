@@ -2,12 +2,13 @@
 import json
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 from chargers import get_chargers, get_temperature
 from model import CARS
 from planner import make_plans
 from risk import run_risk
-from route import build_segments, geocode, get_route
+from route import build_segments, geocode, get_elevations, get_route, sample_points
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
@@ -22,13 +23,20 @@ DEFAULT_PARAMS = {
 
 def load_trip(from_name, to_name):
     """Everything that needs the internet. Returns a trip dict."""
-    start = geocode(from_name)
-    end = geocode(to_name)
-    route = get_route(start, end)
-    segments = build_segments(route["points"], route["km"], route["hours"])
-    middle = segments[len(segments) // 2]
-    temp = get_temperature(middle["lat"], middle["lon"])
-    chargers, charger_source = get_chargers(segments)
+    # Calls that don't depend on each other run at the same time (faster).
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        start, end = pool.map(geocode, [from_name, to_name])
+        route = get_route(start, end)
+        points, km, hours = route["points"], route["km"], route["hours"]
+        # Road positions are known now; heights, weather and chargers are fetched together.
+        flat = build_segments(points, km, hours, heights=[0.0] * 61)
+        middle = flat[len(flat) // 2]
+        heights_job = pool.submit(get_elevations, sample_points(points, 60))
+        temp_job = pool.submit(get_temperature, middle["lat"], middle["lon"])
+        chargers_job = pool.submit(get_chargers, flat)
+        segments = build_segments(points, km, hours, heights=heights_job.result() or [0.0] * 61)
+        temp = temp_job.result()
+        chargers, charger_source, all_chargers = chargers_job.result()
 
     # Keep at most ~400 points for the map (smaller cache file, faster map).
     step = max(1, len(route["points"]) // 400)
@@ -39,7 +47,7 @@ def load_trip(from_name, to_name):
         "start": [start[0], start[1]], "end": [end[0], end[1]],
         "km": route["km"], "hours": route["hours"], "points": points,
         "segments": segments, "temp": temp,
-        "chargers": chargers, "charger_source": charger_source,
+        "chargers": chargers, "charger_source": charger_source, "all_chargers": all_chargers,
         "flat_road": all(s["slope"] == 0 for s in segments),
     }
 

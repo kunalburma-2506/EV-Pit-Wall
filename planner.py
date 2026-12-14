@@ -44,6 +44,7 @@ def simulate_trip(segments, stops, params, car, temp,
             i = stop_at_segment[k]
             stop = stops[i]
             arrive_soc = soc
+            arrive_hours = hours
             charge_min = 0.0
             if soc < CHARGE_TO:
                 power = min(stop["kw"], car["max_dc_kw"]) * CHARGE_EFFICIENCY
@@ -53,7 +54,9 @@ def simulate_trip(segments, stops, params, car, temp,
             hours += (charge_min + STOP_OVERHEAD_MIN + queue) / 60
             profile.append((seg["end_km"], soc))
             stop_log.append({"name": stop["name"], "at_km": stop["at_km"], "kw": stop["kw"],
-                             "arrive_soc": arrive_soc, "charge_min": charge_min, "queue_min": queue})
+                             "lat": stop.get("lat"), "lon": stop.get("lon"),
+                             "arrive_hours": arrive_hours, "arrive_soc": arrive_soc,
+                             "charge_min": charge_min, "queue_min": queue, "leave_soc": soc})
 
     return {"hours": hours, "lowest_soc": lowest, "arrival_soc": soc,
             "profile": profile, "stops": stop_log}

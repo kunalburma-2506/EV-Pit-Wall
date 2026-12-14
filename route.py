@@ -113,14 +113,16 @@ def sample_points(points, n):
     return samples
 
 
-def build_segments(points, route_km, route_hours=None, n=60):
+def build_segments(points, route_km, route_hours=None, n=60, heights=None):
     """Split the route into n equal segments.
 
     Each segment: km, slope, end_km, lat, lon (of its end), hours (driving time).
+    heights: n+1 road heights if you already have them; otherwise they are fetched.
     If the elevation call fails, the road is treated as flat (slope 0).
     """
     samples = sample_points(points, n)
-    heights = get_elevations(samples)
+    if heights is None:
+        heights = get_elevations(samples)
     if heights is None:
         heights = [0.0] * len(samples)  # fallback: flat road
 

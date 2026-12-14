@@ -92,9 +92,11 @@ def test_live_chargers():
     with mock.patch("requests.get", fake_get):
         segs = route.build_segments(ROAD, 250, 4)
         with mock.patch.dict(os.environ, {"OCM_KEY": "fake"}):
-            found, source = chargers.get_chargers(segs)
+            found, source, every = chargers.get_chargers(segs)
     assert source == "live" and found
     assert all(c["name"] == "Fast one" and c["kw"] == 60 for c in found)  # slow + far removed
+    names = {c["name"] for c in every}
+    assert names == {"Fast one", "Slow one"}  # the map shows slow ones too, never far ones
     kms = [c["at_km"] for c in found]
     assert kms == sorted(kms)
 
@@ -108,9 +110,9 @@ def test_backup_chargers():
         fake_backup.close()
         with mock.patch.object(chargers, "BACKUP_FILE", fake_backup.name):
             with mock.patch.dict(os.environ, {"OCM_KEY": "bad"}):
-                found, source = chargers.get_chargers(segs)  # live fails -> backup
+                found, source, _ = chargers.get_chargers(segs)  # live fails -> backup
             with mock.patch.dict(os.environ, {"OCM_KEY": ""}):
-                found2, source2 = chargers.get_chargers(segs)  # no key -> backup
+                found2, source2, _ = chargers.get_chargers(segs)  # no key -> backup
         os.unlink(fake_backup.name)
     assert source == source2 == "backup"
     assert [c["name"] for c in found] == ["Backup A"]
@@ -125,6 +127,8 @@ def test_load_trip_and_demo_cache():
                 trip = engine.load_trip_cached("Alpha", "Beta")  # online: saves file
             assert os.path.exists(os.path.join(tmp, "trip_alpha_beta.json"))
             assert trip["temp"] == 31.5 and trip["charger_source"] == "live"
+            assert len(trip["all_chargers"]) >= len(trip["chargers"])
+            assert any(s["slope"] > 0 for s in trip["segments"])  # heights were used
             with mock.patch("requests.get", broken_get):
                 again = engine.load_trip_cached("Alpha", "Beta")  # offline: reads file
             assert again["km"] == trip["km"]

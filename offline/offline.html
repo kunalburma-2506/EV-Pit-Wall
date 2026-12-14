@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EV Pit Wall - offline</title>
+<style>
+  /* Everything is inside this file: no fonts or images from the internet. */
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: #0b0b0f; color: #f2f2f2; font-family: "Segoe UI", Arial, Helvetica, sans-serif; }
+  main { max-width: 520px; padding: 32px; border-left: 4px solid #e10600; background: #17171f; margin: 16px; }
+  .tag { display: inline-block; padding: 2px 8px; background: #e10600; color: #fff; font-size: 12px;
+    font-weight: 700; letter-spacing: 0.12em; }
+  h1 { margin: 16px 0 8px; font-size: 34px; font-weight: 900; }
+  h1 span { color: #e10600; }
+  p { line-height: 1.5; color: #c9c9d4; }
+  .lights { display: flex; gap: 10px; margin: 20px 0; }
+  .lights i { width: 26px; height: 26px; border-radius: 50%; background: #2c2c38; }
+  .lights i:nth-child(-n+3) { background: #e10600; animation: blink 1.2s infinite alternate; }
+  @keyframes blink { to { opacity: 0.35; } }
+  @media (prefers-reduced-motion: reduce) { .lights i { animation: none; } }
+  button { margin-top: 8px; padding: 10px 18px; border: 0; background: #e10600; color: #fff;
+    font-size: 16px; font-weight: 700; cursor: pointer; }
+  button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <span class="tag">TEAM RADIO</span>
+  <h1><span>No signal</span> to the pit wall</h1>
+  <div class="lights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+  <p>You're offline. EV Pit Wall needs the internet for routes, chargers, weather and the map,
+     so the planner can't run right now.</p>
+  <p>This page comes back to the planner by itself as soon as you're online again.</p>
+  <button type="button" onclick="location.reload()">Try again</button>
+</main>
+<script>
+  window.addEventListener("online", () => location.reload());
+</script>
+</body>
+</html>

@@ -1,4 +1,6 @@
 """Offline tests on a made-up 300 km route. Run: python test_offline.py"""
+import os
+
 from engine import DEFAULT_PARAMS, pick_best, plan_trip
 from model import CARS, kwh_per_km, range_km
 from planner import simulate_trip
@@ -59,10 +61,12 @@ def test_plans_and_risk():
 
 
 def test_every_car():
-    needed = {"battery_kwh", "base_kwh_km", "mass_kg", "max_dc_kw", "length", "height"}
+    needed = {"battery_kwh", "base_kwh_km", "mass_kg", "max_dc_kw"}
     trip = synthetic_trip()
+    here = os.path.dirname(os.path.abspath(__file__))
     for name, car in CARS.items():
         assert needed <= set(car) and all(car[k] > 0 for k in needed), name
+        assert os.path.exists(os.path.join(here, "static", "models", car["model"] + ".glb")), name
         result = plan_trip(trip, dict(DEFAULT_PARAMS, car=name))
         assert result["params"]["car"] == name
     # A bigger battery should never need more stops than a smaller one.

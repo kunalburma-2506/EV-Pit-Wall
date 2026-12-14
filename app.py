@@ -1,5 +1,4 @@
 """app.py - EV Pit Wall. Run: streamlit run app.py"""
-import folium
 import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
@@ -8,9 +7,20 @@ from car3d import car_3d
 from engine import DEFAULT_PARAMS, load_trip, load_trip_cached, plan_trip, read_cached_trip, save_trip
 from model import CARS, range_km
 from risk import fmt_hours, fmt_pct
+from trip_map import build_map, start_view, timeline_rows
 from whatif import HELP, compare, describe_stops, explain_plan, parse_whatif
 
 st.set_page_config(page_title="EV Pit Wall", page_icon="🏁", layout="wide")
+
+# Offline page: register the service worker (served by asgi_app.py). If the internet drops
+# while the app is open, reload so the browser shows the saved "No signal" page.
+st.html("""<script>
+if (!window.evPitWallOffline) {
+  window.evPitWallOffline = true;
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  window.addEventListener("offline", () => location.reload());
+}
+</script>""", unsafe_allow_javascript=True)
 
 # ---------------- Sidebar ----------------
 with st.sidebar:
@@ -25,13 +35,26 @@ with st.sidebar:
     plan_clicked = st.button("Plan trip", type="primary", icon=":material/flag:", width="stretch")
 
 
+@st.cache_data(ttl="6h", max_entries=100, show_spinner=False)
+def load_trip_live(from_name, to_name):
+    """The internet part, remembered for 6 hours: asking again for the same route is instant."""
+    return load_trip(from_name, to_name)
+
+
+@st.cache_data(max_entries=300, show_spinner=False)
+def plan_trip_cached(trip, params):
+    """The maths, remembered: the same trip and settings are not recalculated."""
+    return plan_trip(trip, params)
+
+
 def get_trip(from_name, to_name, demo_mode):
     """Returns (trip, message). Live first; the saved copy if the internet fails."""
     if demo_mode:
         return load_trip_cached(from_name, to_name), "Demo mode: using the saved route."
     try:
-        trip = load_trip(from_name, to_name)
-        save_trip(trip, from_name, to_name)  # keep a copy for bad wifi later
+        trip = load_trip_live(from_name.strip(), to_name.strip())
+        if read_cached_trip(from_name, to_name) is None:
+            save_trip(trip, from_name, to_name)  # keep a copy for bad wifi (never overwrite the demo files)
         return trip, None
     except ValueError:
         raise  # place or route not found: show the real reason
@@ -49,7 +72,7 @@ if plan_clicked:
             trip, message = get_trip(from_name, to_name, demo_mode)
             st.session_state.trip = trip
             st.session_state.message = message
-            st.session_state.base = plan_trip(trip, params)
+            st.session_state.base = plan_trip_cached(trip, params)
             st.session_state.chat = []
         except ValueError as e:
             st.error(str(e))
@@ -82,8 +105,8 @@ with st.container(border=True):
         if not CAR_NAME.startswith("Compact EV"):
             st.caption("Approximate public figures; energy use is our own estimate.")
     with model_view:
-        car_3d(CAR_NAME, CAR["battery_kwh"], start_pct / 100, length=CAR["length"], height=CAR["height"])
-        st.caption("Battery modules light up to show the starting charge.")
+        car_3d(CAR_NAME, CAR["model"], CAR["battery_kwh"], start_pct / 100)
+        st.caption("Gauge and glow show the starting charge. Car model: Kenney Car Kit (CC0).")
 
 if "base" not in st.session_state:
     st.info("Set your route on the left and press **Plan trip**.", icon=":material/flag:")
@@ -116,19 +139,24 @@ else:
 
 # ---------------- Track map ----------------
 st.subheader(":material/route: Track map")
-m = folium.Map(location=trip["points"][len(trip["points"]) // 2], zoom_start=8, tiles="OpenStreetMap")
-folium.PolyLine(trip["points"], color="#e10600", weight=5).add_to(m)
-folium.Marker(trip["start"], tooltip="Start: " + trip["from"], icon=folium.Icon(color="blue", icon="play")).add_to(m)
-folium.Marker(trip["end"], tooltip="Finish: " + trip["to"], icon=folium.Icon(color="black", icon="flag")).add_to(m)
-pit_spots = {(s["lat"], s["lon"]) for s in best["stops"]} if best else set()  # names can repeat
-for c in trip["chargers"]:
-    label = f"{c['name']} · {c['kw']:.0f} kW · km {c['at_km']:.0f}"
-    if (c["lat"], c["lon"]) in pit_spots:
-        folium.Marker([c["lat"], c["lon"]], tooltip="PIT STOP: " + label,
-                      icon=folium.Icon(color="green", icon="flash")).add_to(m)
-    else:
-        folium.CircleMarker([c["lat"], c["lon"]], radius=5, color="gray", fill=True, tooltip=label).add_to(m)
-st_folium(m, height=420, use_container_width=True, returned_objects=[])
+car = CARS[base["params"]["car"]]
+centre, zoom = start_view(trip["points"])
+st_folium(build_map(trip, best, car), height=460, use_container_width=True, returned_objects=[],
+          center=centre, zoom=zoom, key=f"map_{trip['from']}_{trip['to']}")
+every = trip.get("all_chargers") or trip["chargers"]
+st.caption(f"Route colour = battery level on the recommended plan (green above 50%, yellow 20–50%, red below 20%). "
+           f"Dots = {len(every)} chargers near the road: blue 50 kW+, yellow 25–50 kW, grey slower. "
+           "Click any charger for details; switch map style with the layers button.")
+
+if best:
+    st.markdown("**Race timeline** (recommended plan, no queues)")
+    st.dataframe(
+        pd.DataFrame(timeline_rows(trip, best)), hide_index=True,
+        column_config={
+            "Battery in": st.column_config.ProgressColumn("Battery in", format="%.0f%%", min_value=0, max_value=100),
+            "Battery out": st.column_config.ProgressColumn("Battery out", format="%.0f%%", min_value=0, max_value=100),
+        },
+    )
 
 # ---------------- Strategy cards ----------------
 st.subheader(":material/flag: Pit strategies")
@@ -173,7 +201,7 @@ if question:
     if not changes:
         answer = "Sorry, I didn't catch that. " + HELP
     else:
-        new = plan_trip(trip, new_params)
+        new = plan_trip_cached(trip, new_params)
         answer = f"If you {', '.join(changes)}: {compare(best, new['best'])}"
         if new["best"]:
             answer += f"\n\nBest plan then: **{new['best']['name']}**, {describe_stops(new['best'])}."

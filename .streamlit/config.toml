@@ -29,3 +29,6 @@ codeTextColor = "#F2F2F2"
 borderColor = "#2C2C38"
 primaryColor = "#E10600"
 linkColor = "#FF5A4F"
+
+[server]
+enableStaticServing = true          # serves static/ (3D car models) at /app/static/

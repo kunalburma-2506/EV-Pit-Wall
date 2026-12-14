@@ -1,0 +1,7 @@
+venv/
+.git/
+.claude/
+.agents/
+__pycache__/
+*.pyc
+.env

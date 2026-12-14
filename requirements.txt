@@ -1,5 +1,6 @@
-streamlit
-requests
-numpy
-folium
-streamlit-folium
+streamlit==1.68.0
+requests==2.34.2
+numpy==2.5.5
+pandas==3.1.2
+folium==1.0.0
+streamlit-folium==0.28.1
